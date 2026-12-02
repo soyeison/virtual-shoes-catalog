@@ -19,7 +19,11 @@ ENV NODE_ENV=production \
     PORT=4321
 
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev
+# En runtime solo hace falta node: se quita el npm de la imagen base, que trae dependencias
+# propias (cross-spawn, brace-expansion...) con vulnerabilidades que Trivy reporta.
+RUN npm ci --omit=dev \
+    && npm cache clean --force \
+    && rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 
 COPY --from=build /app/dist ./dist
 

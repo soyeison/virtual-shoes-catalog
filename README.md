@@ -10,6 +10,8 @@ Este repositorio es un **monorepo** con dos proyectos y la orquestación Docker 
 | [`shoes-web-app/`](shoes-web-app/) | Tienda web | Astro 7 (SSR con `@astrojs/node`), React, Zustand, Tailwind |
 | [`docker-compose.yml`](docker-compose.yml) | Levanta todo el sistema | RustFS, API, web y Jenkins en contenedores |
 | [`Jenkinsfile`](Jenkinsfile) | Pipeline de integración continua | Jenkins: pruebas, imágenes, escaneo Trivy y prueba de humo |
+| [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Pipeline de integración continua | GitHub Actions: pruebas, imágenes, escaneo Trivy, prueba de humo y publicación en GHCR |
+| [`scripts/`](scripts/) | Pasos comunes del pipeline | `trivy-scan.sh` y `smoke-test.sh`, compartidos por todas las herramientas de CI |
 | [`docs/`](docs/) | Documentación transversal | Arquitectura del sistema, Docker e integración continua |
 
 ```mermaid
@@ -77,6 +79,17 @@ Requisitos: Docker con Docker Compose v2 (`docker compose`). Todos los comandos 
 Para detener: `docker compose down` (conserva los datos). `docker compose down -v` borra también la base de datos y las imágenes. Más comandos en [docs/docker.md](docs/docker.md#comandos-habituales).
 
 > Para probar el flujo de compra hay que registrar un usuario desde la web (`/login`); el seed solo crea artículos. Los pagos usan el adaptador **mock** por defecto, que aprueba cualquier token salvo `tok_declined`, `tok_insufficient_funds` y `tok_timeout` (ver [payments.md](virtual-catalog-api/docs/payments.md)).
+
+## Imágenes publicadas
+
+En cada push a `main`, GitHub Actions publica las dos imágenes en GitHub Container Registry, etiquetadas con el SHA completo del commit (los pull requests no publican):
+
+```bash
+docker pull ghcr.io/soyeison/virtual-shoes-catalog-api:<sha-del-commit>
+docker pull ghcr.io/soyeison/virtual-shoes-catalog-web:<sha-del-commit>
+```
+
+La imagen web se construye con `PUBLIC_API_URL=http://localhost:8000/api/v1`.
 
 ## Cómo leer la documentación
 
