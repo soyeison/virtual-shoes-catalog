@@ -11,6 +11,7 @@ Este repositorio es un **monorepo** con dos proyectos y la orquestación Docker 
 | [`docker-compose.yml`](docker-compose.yml) | Levanta todo el sistema | RustFS, API, web y Jenkins en contenedores |
 | [`Jenkinsfile`](Jenkinsfile) | Pipeline de integración continua | Jenkins: pruebas, imágenes, escaneo Trivy y prueba de humo |
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Pipeline de integración continua | GitHub Actions: pruebas, imágenes, escaneo Trivy, prueba de humo y publicación en GHCR |
+| [`.circleci/config.yml`](.circleci/config.yml) | Pipeline de integración continua | CircleCI: pruebas, imágenes, escaneo Trivy, prueba de humo y publicación en Docker Hub |
 | [`scripts/`](scripts/) | Pasos comunes del pipeline | `trivy-scan.sh` y `smoke-test.sh`, compartidos por todas las herramientas de CI |
 | [`docs/`](docs/) | Documentación transversal | Arquitectura del sistema, Docker e integración continua |
 
@@ -87,6 +88,13 @@ En cada push a `main`, GitHub Actions publica las dos imágenes en GitHub Contai
 ```bash
 docker pull ghcr.io/soyeison/virtual-shoes-catalog-api:<sha-del-commit>
 docker pull ghcr.io/soyeison/virtual-shoes-catalog-web:<sha-del-commit>
+```
+
+CircleCI publica sus propias imágenes en Docker Hub, también solo desde `main`:
+
+```bash
+docker pull <usuario-dockerhub>/virtual-catalog-api-circleci:<sha-del-commit>
+docker pull <usuario-dockerhub>/virtual-catalog-web-circleci:<sha-del-commit>
 ```
 
 La imagen web se construye con `PUBLIC_API_URL=http://localhost:8000/api/v1`.

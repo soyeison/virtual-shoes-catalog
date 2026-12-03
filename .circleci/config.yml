@@ -1,0 +1,115 @@
+version: 2.1
+
+# Mismo pipeline que Jenkins y GitHub Actions: pruebas, imágenes, escaneo Trivy, prueba de humo
+# y publicación con el SHA del commit (aquí, en Docker Hub y solo desde main).
+#
+# Variables del proyecto (Project Settings → Environment Variables), nunca en el repositorio:
+#   DOCKERHUB_USERNAME  usuario de Docker Hub
+#   DOCKERHUB_TOKEN     token de acceso con permiso de lectura y escritura
+
+jobs:
+  api-tests:
+    docker:
+      - image: cimg/python:3.12
+    steps:
+      - checkout
+
+      - restore_cache:
+          keys:
+            - pip-v1-{{ checksum "virtual-catalog-api/requirements.txt" }}
+
+      - run:
+          name: Install dependencies
+          working_directory: virtual-catalog-api
+          command: pip install -r requirements.txt
+
+      - save_cache:
+          key: pip-v1-{{ checksum "virtual-catalog-api/requirements.txt" }}
+          paths:
+            - ~/.cache/pip
+
+      - run:
+          name: Run tests
+          working_directory: virtual-catalog-api
+          command: pytest -v --cov=app --cov-report=term-missing --junitxml=test-results/junit.xml
+
+      - store_test_results:
+          path: virtual-catalog-api/test-results
+
+  # Un solo job: las imágenes se construyen, escanean, prueban y publican en la misma máquina,
+  # así que lo que se publica es exactamente lo que se escaneó y se probó.
+  # Executor machine: los scripts comunes necesitan un daemon de Docker local.
+  images:
+    machine:
+      image: ubuntu-2404:current
+    environment:
+      # Carpeta con la base de datos de Trivy (ruta absoluta: scripts/trivy-scan.sh la monta)
+      TRIVY_CACHE: /home/circleci/trivy-cache
+    steps:
+      - checkout
+
+      - run:
+          name: Set image names
+          # Sin variables (por ejemplo, un pull request desde un fork) se usa "local":
+          # se construye, escanea y prueba igual, y no se publica.
+          command: |
+            repo="${DOCKERHUB_USERNAME:-local}"
+            echo "export API_IMAGE=$repo/virtual-catalog-api-circleci:$CIRCLE_SHA1" >> "$BASH_ENV"
+            echo "export WEB_IMAGE=$repo/virtual-catalog-web-circleci:$CIRCLE_SHA1" >> "$BASH_ENV"
+
+      - run:
+          name: Build api image
+          command: docker build -t "$API_IMAGE" ./virtual-catalog-api
+
+      - run:
+          name: Build web image
+          # Mismo valor que en Jenkins y GitHub Actions (estándar común)
+          command: docker build --build-arg PUBLIC_API_URL=http://localhost:8000/api/v1 -t "$WEB_IMAGE" ./shoes-web-app
+
+      # Las cachés de CircleCI no se sobrescriben: cada run guarda una clave nueva y
+      # restaura la más reciente que empiece por el prefijo
+      - restore_cache:
+          name: Restore Trivy database
+          keys:
+            - trivy-db-v1-
+
+      - run:
+          name: Trivy scan
+          command: scripts/trivy-scan.sh "$API_IMAGE" "$WEB_IMAGE"
+
+      # Se guarda aunque el escaneo falle: la base de datos descargada sirve en el próximo run
+      - save_cache:
+          name: Save Trivy database
+          when: always
+          key: trivy-db-v1-{{ epoch }}
+          paths:
+            - /home/circleci/trivy-cache
+
+      - run:
+          name: Smoke test
+          command: scripts/smoke-test.sh "$API_IMAGE" "$WEB_IMAGE" "$CIRCLE_BUILD_NUM"
+
+      # La condición se evalúa en la shell con CIRCLE_BRANCH: en otras ramas y en pull
+      # requests el paso termina sin publicar
+      - run:
+          name: Publish images to Docker Hub (main only)
+          command: |
+            if [ "${CIRCLE_BRANCH:-}" != "main" ]; then
+              echo "Rama '${CIRCLE_BRANCH:-}': solo se publica desde main"
+              exit 0
+            fi
+            : "${DOCKERHUB_USERNAME:?falta la variable DOCKERHUB_USERNAME en el proyecto}"
+            : "${DOCKERHUB_TOKEN:?falta la variable DOCKERHUB_TOKEN en el proyecto}"
+            # El token entra por stdin: no aparece en el log ni en la lista de procesos
+            echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+            trap 'docker logout' EXIT
+            docker push "$API_IMAGE"
+            docker push "$WEB_IMAGE"
+
+workflows:
+  ci:
+    jobs:
+      - api-tests
+      - images:
+          requires:
+            - api-tests
