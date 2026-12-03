@@ -1,6 +1,6 @@
 # Integración continua con Jenkins
 
-El pipeline está definido como código en el [`Jenkinsfile`](../Jenkinsfile) de la raíz del monorepo. En cada ejecución prueba la API, construye las dos imágenes, las escanea con Trivy y comprueba que el sistema arranca y que sus piezas se conectan (prueba de humo).
+El pipeline está definido como código en el [`Jenkinsfile`](../Jenkinsfile) de la raíz del monorepo. En cada ejecución prueba la API, construye las dos imágenes, las escanea con Trivy y comprueba que el sistema arranca y que sus piezas se conectan (prueba de humo). Si todo pasa y la rama es `main`, publica las imágenes en Docker Hub.
 
 Este documento explica cómo levantar el Jenkins del repositorio, cómo crear la tarea (*job*) que ejecuta el pipeline y qué hace cada etapa. Los comandos se ejecutan **desde la raíz del monorepo**.
 
@@ -11,7 +11,8 @@ flowchart LR
     T --> B[Construir imágenes<br/>backend-ci / frontend-ci]
     B --> S[Escaneo Trivy<br/>falla solo con CRITICAL]
     S --> H[Prueba de humo<br/>storage + backend + frontend]
-    H --> P[post: docker image prune]
+    H --> U[Publicar imágenes<br/>Docker Hub, solo main]
+    U --> P[post: docker image prune]
 ```
 
 Si una etapa falla, las siguientes no se ejecutan; el bloque `post` final se ejecuta siempre.
@@ -61,11 +62,12 @@ Las dos decisiones dan a Jenkins control total sobre el Docker del host: **solo 
 | `git` | Descargar el repositorio (*Pipeline script from SCM*) |
 | `docker-workflow` | `agent { docker { ... } }` de la etapa de pruebas |
 | `junit` | Publicar los resultados de pytest en la vista del build |
+| `credentials-binding` | `withCredentials` en la etapa de publicación |
 | `configuration-as-code` | Leer `jenkins.yaml` al arrancar |
 | `pipeline-graph-view` | Vista gráfica de las etapas |
 | `timestamper` | Instalado, pero el `Jenkinsfile` **no** usa `timestamps()` a propósito: así el pipeline funciona también en un Jenkins que no tenga este plugin |
 
-Si se usa otro Jenkins, necesita al menos `workflow-aggregator`, `git`, `docker-workflow` y `junit`, más la CLI de Docker con acceso a un daemon.
+Si se usa otro Jenkins, necesita al menos `workflow-aggregator`, `git`, `docker-workflow`, `junit` y `credentials-binding`, más la CLI de Docker con acceso a un daemon.
 
 ## Configurar la tarea (job)
 
@@ -179,6 +181,21 @@ flowchart LR
 
 Los endpoints de salud se describen en [API: api-reference.md](../virtual-catalog-api/docs/api-reference.md).
 
+### Publicar imágenes
+
+Solo se ejecuta si todas las etapas anteriores pasaron y la rama es `main` (`expression` sobre `GIT_BRANCH == 'origin/main'`; `when { branch }` solo funciona en tareas *multibranch*). Etiqueta las imágenes ya escaneadas y probadas con el SHA completo del commit y las sube a:
+
+- `<usuario-dockerhub>/virtual-catalog-api-jenkins:<sha>`
+- `<usuario-dockerhub>/virtual-catalog-web-jenkins:<sha>`
+
+Preparación, una sola vez:
+
+1. En Docker Hub, crear como públicos los repositorios `virtual-catalog-api-jenkins` y `virtual-catalog-web-jenkins`.
+2. Generar un token de acceso con permiso *Read & Write*, exclusivo para Jenkins.
+3. En Jenkins, **Manage Jenkins → Credentials → System → Global credentials → Add Credentials**: tipo **Username with password**, con el usuario de Docker Hub, el token como contraseña e ID `registry-creds`.
+
+El token solo vive en Jenkins: se entrega a `docker login` por stdin, Jenkins lo enmascara en el log y la sesión se guarda en una carpeta temporal que se borra al terminar la etapa.
+
 ### Bloque `post`
 
 `docker image prune -f` se ejecuta siempre al final y borra las imágenes **sin etiqueta** (*dangling*) que dejan los builds. No borra `backend-ci:N` ni `frontend-ci:N` (ver [Limitaciones](#limitaciones)).
@@ -204,7 +221,7 @@ El repositorio tiene los dos sistemas. El pipeline de Jenkins y el workflow de A
 | Imágenes | `images` (api y web en un solo job) | Construir imágenes |
 | Escaneo de vulnerabilidades | Trivy, con `scripts/trivy-scan.sh` | Trivy, con `scripts/trivy-scan.sh` |
 | Prueba de humo | `scripts/smoke-test.sh` | `scripts/smoke-test.sh` |
-| Publicación | GHCR, solo en push a `main` | — (pendiente) |
+| Publicación | GHCR, solo en push a `main` | Docker Hub, solo desde `main` |
 | Dónde corre | Runners de GitHub | Jenkins local, con el Docker del host |
 
 ## Problemas comunes
@@ -215,6 +232,8 @@ El repositorio tiene los dos sistemas. El pipeline de Jenkins y el workflow de A
 | `docker: not found` en el log | El Jenkins que ejecuta la tarea no tiene la CLI de Docker. Usa la imagen de [`jenkins/`](../jenkins/) o instálala en ese Jenkins. |
 | `permission denied while trying to connect to the Docker daemon socket` | Jenkins no puede usar el socket. En el compose se resuelve con `user: root`; en Fedora/RHEL también hace falta `label=disable` (SELinux). |
 | `Invalid agent type "docker" specified` | Falta el plugin `docker-workflow`. |
+| `Could not find credentials entry with ID 'registry-creds'` | Falta la credencial de Docker Hub (ver [Publicar imágenes](#publicar-imágenes)). |
+| `denied: requested access to the resource is denied` al publicar | El token no tiene permiso de escritura, o el usuario de la credencial no es el dueño de los repositorios. |
 | `No such DSL method 'timestamps'` | Un `Jenkinsfile` modificado usa `timestamps()` y ese Jenkins no tiene el plugin `timestamper`. Quita la opción. |
 | `detected dubious ownership in repository` | El repositorio pertenece a otro usuario. La imagen de [`jenkins/`](../jenkins/) ya ejecuta `git config --system --add safe.directory '*'`. |
 | Se ejecuta un build cada pocos minutos sin haber hecho push | El disparador de la tarea es **Build periodically**. Cámbialo por **Poll SCM** con el mismo cron, o déjalo vacío para que lo gestione el `Jenkinsfile`. |
