@@ -42,6 +42,19 @@ trivy() {
     "$TRIVY_IMAGE" image "$@"
 }
 
+# Trivy corre como root. Si la caché es una carpeta (Actions, CircleCI), al terminar se devuelve
+# la propiedad al usuario del runner: sin esto no puede leerla para guardarla entre ejecuciones.
+devolver_cache() {
+  case "$TRIVY_CACHE" in
+    /*)
+      docker run --rm --security-opt label=disable -v "$TRIVY_CACHE":/cache \
+        --entrypoint chown "$TRIVY_IMAGE" -R "$(id -u):$(id -g)" /cache ||
+        echo "Aviso: no se pudo cambiar el propietario de $TRIVY_CACHE"
+      ;;
+  esac
+}
+trap devolver_cache EXIT
+
 criticas=""
 errores=""
 for img in "$@"; do

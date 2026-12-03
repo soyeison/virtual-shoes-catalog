@@ -1,5 +1,5 @@
 // Plantilla: reemplaza los TODO según el stack de cada proyecto.
-// Flujo: análisis estático -> pruebas (contenedor efímero) -> imágenes -> escaneo Trivy -> prueba de humo.
+// Flujo: pruebas (contenedor efímero) -> imágenes -> escaneo Trivy -> prueba de humo -> publicación (solo main).
 pipeline {
   agent any
 
@@ -64,6 +64,43 @@ pipeline {
         // Comprueba que el build arranca y que sus piezas se conectan (scripts/smoke-test.sh,
         // compartido con GitHub Actions y CircleCI). El número de build es el sufijo único.
         sh 'scripts/smoke-test.sh backend-ci:${BUILD_NUMBER} frontend-ci:${BUILD_NUMBER} ${BUILD_NUMBER}'
+      }
+    }
+
+    stage('Publicar imágenes') {
+      // Solo main. En un job de pipeline simple "when { branch }" no sirve (es de multibranch):
+      // se compara GIT_BRANCH, que define el checkout.
+      when {
+        expression { env.GIT_BRANCH == 'origin/main' }
+      }
+      steps {
+        // registry-creds: credencial "Username with password" (usuario y token de Docker Hub)
+        withCredentials([usernamePassword(credentialsId: 'registry-creds',
+                                          usernameVariable: 'REGISTRY_USER',
+                                          passwordVariable: 'REGISTRY_TOKEN')]) {
+          sh '''
+            set +x
+            api=$REGISTRY_USER/virtual-catalog-api-jenkins:$GIT_COMMIT
+            web=$REGISTRY_USER/virtual-catalog-web-jenkins:$GIT_COMMIT
+
+            # Sesión en una carpeta temporal: el login no queda guardado en el Jenkins
+            export DOCKER_CONFIG=$(mktemp -d)
+            cleanup() {
+              docker logout >/dev/null 2>&1 || true
+              rm -rf "$DOCKER_CONFIG"
+              docker rmi "$api" "$web" >/dev/null 2>&1 || true
+            }
+            trap cleanup EXIT
+
+            # El token entra por stdin: no aparece en el log ni en la lista de procesos
+            echo "$REGISTRY_TOKEN" | docker login -u "$REGISTRY_USER" --password-stdin
+
+            docker tag backend-ci:$BUILD_NUMBER "$api"
+            docker tag frontend-ci:$BUILD_NUMBER "$web"
+            docker push "$api"
+            docker push "$web"
+          '''
+        }
       }
     }
   }

@@ -2,6 +2,7 @@ workflow-aggregator
 git
 docker-workflow
 junit
+credentials-binding
 configuration-as-code
 pipeline-graph-view
 timestamper
