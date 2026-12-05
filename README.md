@@ -13,6 +13,7 @@ Este repositorio es un **monorepo** con dos proyectos y la orquestación Docker 
 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Pipeline de integración continua | GitHub Actions: pruebas, imágenes, escaneo Trivy, prueba de humo y publicación en GHCR |
 | [`.circleci/config.yml`](.circleci/config.yml) | Pipeline de integración continua | CircleCI: pruebas, imágenes, escaneo Trivy, prueba de humo y publicación en Docker Hub |
 | [`scripts/`](scripts/) | Pasos comunes del pipeline | `trivy-scan.sh` y `smoke-test.sh`, compartidos por todas las herramientas de CI |
+| [`CHANGELOG.md`](CHANGELOG.md) | Historial de cambios | Versiones etiquetadas con versionado semántico, una por entrega |
 | [`docs/`](docs/) | Documentación transversal | Arquitectura del sistema, Docker e integración continua |
 
 ```mermaid
