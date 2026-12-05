@@ -16,7 +16,7 @@ def test_stock_checker_returns_true_if_stock_is_sufficient():
 
     # Act & Assert
     assert service.has_sufficient_stock("art-1", 5) is True
-    assert service.has_sufficient_stock("art-1", 11) is True  # fallo a propósito
+    assert service.has_sufficient_stock("art-1", 10) is True
 
 
 def test_stock_checker_returns_false_if_stock_insufficient_or_article_missing():
