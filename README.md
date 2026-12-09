@@ -140,6 +140,6 @@ Todos los perfiles empiezan por este README y por [docs/architecture.md](docs/ar
 3. [API: configuration.md](virtual-catalog-api/docs/configuration.md) y [Web: configuration.md](shoes-web-app/docs/configuration.md): todas las variables de entorno.
 4. [API: storage.md](virtual-catalog-api/docs/storage.md): RustFS y URLs interna/pública.
 5. [API: testing.md](virtual-catalog-api/docs/testing.md): cómo ejecutar los tests (también dentro del contenedor).
-6. [API: known-issues.md](virtual-catalog-api/docs/known-issues.md): JWT sin validar, bucket público y otros puntos a resolver antes de producción.
+6. [API: known-issues.md](virtual-catalog-api/docs/known-issues.md): JWT sin validar, bucket público y otros puntos a resolver antes de producción
 
 Validación en vivo de integración continua (Entrega Final - 2026-12-08)
